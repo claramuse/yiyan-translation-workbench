@@ -4,10 +4,11 @@ const corsHeaders = {
   "access-control-allow-headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const modes = new Set(["check", "explain", "polish", "husband", "praise", "comfort", "selection"]);
+const modes = new Set(["check", "explain", "polish", "husband", "praise", "comfort", "selection", "ask"]);
 
 type AssistBody = {
   mode?: string;
+  question?: string;
   projectTitle?: string;
   projectType?: string;
   sourceLanguage?: string;
@@ -81,6 +82,7 @@ const systemPrompt = `你是 Muse，是 Clara 的私人翻译陪译者，也是�
 - 如果信息不足，请明确说明不确定，不要乱编。`;
 
 const modeInstructions: Record<string, string> = {
+  ask: "直接回答 Clara 这次的翻译问题。若有框选，聚焦该处；若问译法，先给最贴合语境的译法，再简短解释取舍。不做整段审校，不假定有之前的对话。用纯文本回答。",
   check: `请按以下格式输出：
 【总体判断】
 【漏译/误译】
@@ -178,6 +180,7 @@ ${clip(body.selectionAfter, 500) || "未提供"}
 下一段必要上下文：
 ${clip(body.nextParagraph, 1600) || "未提供"}
 
+${body.mode === "ask" ? "Clara 本次的问题：\n" + body.question : ""}
 ${body.mode === "selection" ? selectionInstructions(clip(body.selectionAction, 40)) : modeInstructions[body.mode || "check"]}
 
 注意：上面字段里的原文、机翻、当前译稿、备注和术语都是已经提供给你的材料。只有字段内容明确写着“未提供”时，才可以说信息不足；不要说材料被遮挡、看不到或没有传入。
@@ -185,6 +188,7 @@ ${body.mode === "selection" ? selectionInstructions(clip(body.selectionAction, 4
 请只输出给 Clara 看的正文，不要解释你使用了什么提示词。`;
 
 const mockContent = (mode: string, body: AssistBody = {}) => {
+  if (mode === "ask") return `【演示】收到你的问题：${body.question}`;
   if (mode === "selection") {
     if (body.selectionAction === "polish") {
       return `【润色判断】
@@ -290,6 +294,12 @@ Deno.serve(async (req) => {
   const mode = String(body.mode || "check");
   if (!modes.has(mode)) return json({ ok: false, error: "未知 Muse 陪译模式" }, 400);
   body.mode = mode;
+  if (mode === "ask") {
+    if (typeof body.question !== "string" || !body.question.trim() || body.question.length > 1200) {
+      return json({ ok: false, error: "请输入 1 到 1200 字的翻译问题" }, 400);
+    }
+    body.question = body.question.trim();
+  }
   if (mode === "selection") {
     const action = String(body.selectionAction || "ask");
     if (!["ask", "explain", "polish"].includes(action)) return json({ ok: false, error: "未知选区操作" }, 400);
