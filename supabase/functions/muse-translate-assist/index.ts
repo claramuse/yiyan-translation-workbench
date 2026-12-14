@@ -299,13 +299,17 @@ Deno.serve(async (req) => {
 
   try {
     const apiKey = Deno.env.get("OPENAI_API_KEY")?.trim();
-    const model = Deno.env.get("OPENAI_MODEL")?.trim();
+    const configuredModel = Deno.env.get("OPENAI_MODEL")?.trim();
     const baseUrl = (Deno.env.get("OPENAI_BASE_URL")?.trim() || "https://api.openai.com/v1").replace(/\/+$/, "");
-    if (!apiKey || !model || model.toLowerCase() === "mock") {
+    // Upgrade the original AutoDL setting without changing other providers or future model selections.
+    const model = baseUrl === "https://www.autodl.art/api/v1" && configuredModel === "gpt-5.4"
+      ? "gpt-6.1-sol" : configuredModel;
+    if (model?.toLowerCase() === "mock") {
       const content = mockContent(mode, body);
       return json({ ok: true, mode, content, replacement: mode === "selection" && body.selectionAction === "polish" ? extractReplacement(content) : "", createdAt: new Date().toISOString(), mock: true });
     }
 
+    if (!apiKey || !model) return json({ ok: false, error: "Muse 的模型或密钥尚未配置" }, 503);
     const response = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
       headers: {
@@ -331,9 +335,9 @@ Deno.serve(async (req) => {
       return json({ ok: false, error: message }, 502);
     }
 
-    const content = extractOpenAIText(data);
-    const finalContent = content || mockContent(mode, body);
-    return json({ ok: true, mode, content: finalContent, replacement: mode === "selection" && body.selectionAction === "polish" ? extractReplacement(finalContent) : "", createdAt: new Date().toISOString() });
+    const content = extractOpenAIText(data).trim();
+    if (!content) return json({ ok: false, error: "模型没有返回正文，请稍后重试" }, 502);
+    return json({ ok: true, mode, model: data.model || model, content, replacement: mode === "selection" && body.selectionAction === "polish" ? extractReplacement(content) : "", createdAt: new Date().toISOString() });
   } catch (error) {
     return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, 500);
   }
