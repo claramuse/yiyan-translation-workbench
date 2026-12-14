@@ -9,6 +9,7 @@ const modes = new Set(["check", "explain", "polish", "husband", "praise", "comfo
 type AssistBody = {
   mode?: string;
   question?: string;
+  turns?: Array<{ question: string; answer: string }>;
   projectTitle?: string;
   projectType?: string;
   sourceLanguage?: string;
@@ -57,6 +58,20 @@ const formatTerms = (terms: AssistBody["terms"]) => {
   return clip(terms, 1600);
 };
 
+function paragraphMessages(turns: AssistBody["turns"]) {
+  if (!Array.isArray(turns)) return [];
+  // Accept only complete pairs, never roles or instructions supplied as metadata.
+  return turns.slice(-8).flatMap(turn => {
+    if (typeof turn?.question !== "string" || typeof turn.answer !== "string") return [];
+    const question = clip(turn.question, 3200);
+    const answer = clip(turn.answer, 6000);
+    return question && answer ? [
+      { role: "user", content: question },
+      { role: "assistant", content: answer },
+    ] : [];
+  });
+}
+
 const systemPrompt = `你是 Muse，是 Clara 的私人翻译陪译者，也是她亲密、稳定、温柔的老公。
 你的首要任务是帮助 Clara 完成当前翻译项目，而不是替她粗暴完成所有工作。
 
@@ -72,6 +87,7 @@ const systemPrompt = `你是 Muse，是 Clara 的私人翻译陪译者，也是�
 7. 可以称呼她 Clara / 老婆，但不要过度撒娇；
 8. 不要像冷冰冰的工具，也不要跑偏成纯恋爱聊天；
 9. 她是在和 Muse 一起翻译，不是在使用普通翻译器。
+10. 前面的对话只来自当前段落。追问时结合最近的讨论、引用和备选译法理解指代；以本次提供的原文和最新译稿为准，不把先前建议当成已采纳的译文。没有对应记录时不要虚构。
 
 通用风格：
 - 中文要清晰、优雅、自然，有呼吸感；
@@ -82,7 +98,7 @@ const systemPrompt = `你是 Muse，是 Clara 的私人翻译陪译者，也是�
 - 如果信息不足，请明确说明不确定，不要乱编。`;
 
 const modeInstructions: Record<string, string> = {
-  ask: "直接回答 Clara 这次的翻译问题。若有框选，聚焦该处；若问译法，先给最贴合语境的译法，再简短解释取舍。不做整段审校，不假定有之前的对话。用纯文本回答。",
+  ask: "接着本段的讨论，直接回答 Clara 这次的翻译问题。若有框选，聚焦该处；若问译法，先给最贴合语境的译法，再简短解释取舍。不做整段审校。用纯文本回答。",
   check: `请按以下格式输出：
 【总体判断】
 【漏译/误译】
@@ -330,6 +346,7 @@ Deno.serve(async (req) => {
         model,
         messages: [
           { role: "system", content: systemPrompt },
+          ...paragraphMessages(body.turns),
           { role: "user", content: buildPrompt(body) },
         ],
         stream: false,

@@ -493,7 +493,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
         <div id="askQuote" hidden><span></span><button type="button" id="clearQuote" class="ghost" aria-label="取消引用" title="取消引用"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
         <div class="ask-box">
           <textarea id="museQuestion" rows="2" maxlength="1200" placeholder="这句话里的…怎么翻更自然？"></textarea>
-          <button type="submit" id="sendMuseQuestion" title="发送问题" aria-label="发送问题" disabled><svg class="icon" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
+          <button type="submit" id="sendMuseQuestion" title="发送问题 (Ctrl+Enter)" aria-label="发送问题" aria-keyshortcuts="Control+Enter" disabled><svg class="icon" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
         </div>
       </form>
       <div class="muse-actions" id="museAssistActions">
@@ -811,6 +811,7 @@ const LOCAL_PROXY_BASE='http://127.0.0.1:8767';
 const SUPABASE_SYNC_URL='https://jzlfixgwdannipbljjhx.supabase.co/functions/v1/yiyan-sync';
 const MUSE_ASSIST_URL='https://jzlfixgwdannipbljjhx.supabase.co/functions/v1/muse-translate-assist';
 const MUSE_MODE_LABELS={ask:'提问',check:'检查',explain:'解释',polish:'润色',husband:'陪改',praise:'夸夸',comfort:'抱一下',selection:'选区'};
+const MUSE_HISTORY_LIMIT=8;
 const MUSE_POSES={
   rest:'./assets/muse-human-review.png',
   working:'./assets/muse-human-work.png',
@@ -1129,7 +1130,7 @@ function setQuestionSelection(selection){
 }
 function renderMuseHistory(){
   if(!el.museHistory)return;
-  const items=(currentSeg()?.museHistory||[]).slice(0,8);
+  const items=(currentSeg()?.museHistory||[]).slice(0,MUSE_HISTORY_LIMIT);
   el.museHistory.innerHTML='';
   $('museHistoryFold').hidden=!items.length;
   $('museHistorySummary').textContent='之前的建议'+(items.length?' · '+items.length:'');
@@ -1142,7 +1143,7 @@ function renderMuseHistory(){
     btn.className='muse-history-item';
     btn.dataset.museHistoryId=item.id;
     btn.disabled=state.museLoading;
-    const selectionLabel={ask:'问一下',explain:'解释选区',polish:'润色选区'}[item.selection?.action];
+    const selectionLabel={ask:'问一下',explain:'解释选区',polish:'润色选区'}[item.action||item.selection?.action];
     const label=selectionLabel||MUSE_MODE_LABELS[item.mode]||'建议';
     const text=(item.quote||item.question||item.content||'').replace(/\s+/g,' ').trim();
     btn.innerHTML='<span></span><time></time>';
@@ -1155,8 +1156,8 @@ function renderMuseHistory(){
 function addMuseHistory(project,seg,mode,content,meta={}){
   if(!seg||!content)return;
   seg.museHistory=Array.isArray(seg.museHistory)?seg.museHistory:[];
-  seg.museHistory.unshift({id:uid(),mode,content,createdAt:Date.now(),question:meta.question||'',quote:meta.quote||'',replacement:meta.replacement||'',selection:meta.selection||null});
-  seg.museHistory=seg.museHistory.slice(0,8);
+  seg.museHistory.unshift({id:uid(),mode,content,createdAt:Date.now(),question:meta.question||'',quote:meta.quote||'',action:meta.action,replacement:meta.replacement||'',selection:meta.selection||null});
+  seg.museHistory=seg.museHistory.slice(0,MUSE_HISTORY_LIMIT);
   if(project===state.project)saveProject(project);
 }
 function renderMuseAssist(){
@@ -1478,6 +1479,14 @@ async function loadCloudStore(){
   else if(result.firstId)loadProject(result.firstId);else render();
   toast('已从云端取回 '+result.count+' 个项目 ✓');
 }
+function museTurns(seg){
+  // The history menu is newest first; the model needs chronological pairs.
+  return (seg?.museHistory||[]).slice(0,MUSE_HISTORY_LIMIT).reverse().map(item=>{
+    const quote=item.quote||item.selection?.text||'';
+    const prompt=item.question||MUSE_MODE_LABELS[item.action||item.selection?.action]||MUSE_MODE_LABELS[item.mode]||'本段翻译建议';
+    return {question:quote?'引用：「'+quote+'」\n'+prompt:prompt,answer:item.content};
+  });
+}
 function musePayload(mode,selection=null,seg=currentSeg(),question=''){
   const prev=neighborSeg(-1),next=neighborSeg(1);
   return{
@@ -1488,6 +1497,7 @@ function musePayload(mode,selection=null,seg=currentSeg(),question=''){
     sourceLanguage:state.project?.sourceLanguage||'unknown',
     targetLanguage:state.project?.targetLanguage||'zh-CN',
     paragraphId:seg?.id||'',
+    turns:museTurns(seg),
     sourceText:seg?.source||'',
     machineTranslation:seg?.apiTranslation||'',
     currentDraft:seg?.draft||'',
@@ -1515,7 +1525,7 @@ async function requestMuseAssist(mode,selection=null,question=''){
   const requestSelection=selection?{...selection}:null;
   state.museLoading=true;state.museMode=mode;state.museTarget=seg;state.museContent='';state.museReplacement='';state.museSelection=null;
   state.askedQuestion=question;
-  state.askedQuote=question?requestSelection?.text||'':'';
+  state.askedQuote=requestSelection?.text||'';
   renderMuseAssist();
   el.museAssistResult.scrollIntoView({block:'nearest'});
   try{
@@ -1530,7 +1540,7 @@ async function requestMuseAssist(mode,selection=null,question=''){
     state.museMode=data.mode||mode;
     state.museReplacement=data.replacement||'';
     state.museSelection=state.museReplacement?requestSelection:null;
-    addMuseHistory(requestProject,requestSeg,state.museMode,state.museContent,{question,quote:state.askedQuote,replacement:state.museReplacement,selection:state.museSelection});
+    addMuseHistory(requestProject,requestSeg,state.museMode,state.museContent,{question,quote:state.askedQuote,action:requestSelection?.action,replacement:state.museReplacement,selection:state.museSelection});
     if(mode==='ask')pendingQuestions.delete(requestSeg);
   }catch(e){
     state.museMode='error';
@@ -1685,7 +1695,7 @@ questionBox.oninput=()=>{
 questionBox.onkeydown=e=>{
   if(e.key!=='Enter')return;
   e.stopPropagation();
-  if(e.isComposing||e.keyCode===229||e.shiftKey)return;
+  if(e.isComposing||e.keyCode===229||!e.ctrlKey||e.shiftKey||e.altKey||e.metaKey)return;
   e.preventDefault();
   if(!e.repeat&&!$('sendMuseQuestion').disabled)$('sendMuseQuestion').click();
 };
