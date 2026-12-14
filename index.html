@@ -90,7 +90,10 @@ h1{font-size:22px;color:var(--green);white-space:nowrap}
 .toolbar-menu-content button{text-align:left;}
 .save-status{font-size:12px;color:var(--muted);margin-right:8px;white-space:nowrap}
 .save-status.error,#questionToggle.active{color:var(--red);background:var(--red-soft)}
-.workspace{display:flex;height:calc(100dvh - var(--bar));min-height:0}
+.workspace{display:flex;height:calc(100% - var(--bar));min-height:0}
+@supports (height:100dvh){
+  .workspace{height:calc(100dvh - var(--bar))}
+}
 .rail{width:228px;flex-shrink:0}
 .inspector{width:302px;flex-shrink:0}
 
@@ -160,7 +163,7 @@ select option{background:var(--surface);color:var(--ink)}
 .segmented{display:flex;flex-wrap:wrap;gap:3px;}
 .segmented button{padding:3px 7px;font-size:11.5px;flex:1;min-width:38px;}
 .segmented button.active{background:var(--green-soft);border-color:var(--green);color:var(--green);font-weight:600;}
-.segment-list{list-style:none;padding:0;margin:3px -6px 0;overflow-y:auto;flex:1}
+.segment-list{min-height:0;list-style:none;padding:0;margin:3px -6px 0;overflow-y:auto;flex:1}
 .segment-list li{display:grid;grid-template-columns:30px minmax(0,1fr);align-items:start;gap:6px;padding:11px 6px;cursor:pointer;border-radius:5px;border-left:2px solid transparent;content-visibility:auto;contain-intrinsic-size:auto 39px}
 .segment-list li:hover{background:var(--line)}
 .segment-list li.active{background:var(--green-soft);border-left-color:var(--green);color:var(--green)}
@@ -174,7 +177,7 @@ select option{background:var(--surface);color:var(--ink)}
 .rail-mini .segment-list{margin:0}
 .rail-mini .segment-list li{display:block;text-align:center;padding:8px 0;contain-intrinsic-size:auto 19px}
 .compare{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;background:var(--surface);--gutter:clamp(18px,2.6%,44px)}
-.editor-layout{min-height:0;flex:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:24px 0 18px}
+.editor-layout{min-height:0;flex:1;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:repeat(2,minmax(0,1fr));padding:24px 0 18px}
 .pane{min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden;position:relative}
 .pane-source{border-right:1px solid var(--line)}
 .pane-header{gap:6px;margin:0 5%;padding-bottom:10px;flex-shrink:0}
@@ -182,11 +185,11 @@ select option{background:var(--surface);color:var(--ink)}
 .pane-draft .pane-title,#translateCurrentMain{color:var(--green)}
 .pane-header button{font-size:12px}
 .pane-header .icon{width:15px;height:15px}
-.pane-api{border-top:1px solid var(--line);background:var(--paper);padding:6px 0}
+.pane-api{flex:none;border-bottom:1px solid var(--line);background:var(--paper);padding:6px 0}
 .pane-api .pane-header{margin:0 var(--gutter);padding:0}
 #apiToggle{margin-right:auto;font-size:13px;font-weight:600;padding-left:0}
 #apiToggle[aria-expanded=false] .icon{transform:rotate(-90deg)}
-#referenceBody{height:clamp(62px,11dvh,108px);flex:none}
+#referenceBody{height:clamp(62px,11vh,108px);height:clamp(62px,11dvh,108px);flex:none}
 .text-surface{position:relative;flex:1;min-height:0;display:flex;overflow:hidden;margin:0 5%}
 .pane-api .text-surface{margin:0 var(--gutter)}
 .text-surface textarea,.term-mirror{font:17px/1.95 var(--font-cn);padding:4px 0 14px;border:none;letter-spacing:0;tab-size:8;white-space:pre-wrap;overflow-wrap:break-word;scrollbar-gutter:stable;overflow-y:auto}
@@ -196,7 +199,7 @@ select option{background:var(--surface);color:var(--ink)}
 .term-mirror::-webkit-scrollbar-thumb{background:none}
 .pane-source :is(.term-mirror,textarea){font:18px/1.84 var(--book)}
 .pane-api :is(.term-mirror,textarea){font:15px/1.8 var(--font-cn);padding:2px 0 8px}
-.segment-nav{border-top:1px solid var(--line);padding:10px var(--gutter);gap:14px}
+.segment-nav{flex:none;border-top:1px solid var(--line);padding:10px var(--gutter);gap:14px}
 #segmentTitle{font-size:13px;font-variant-numeric:tabular-nums}
 #statusStrip{margin-left:auto;gap:10px}
 .segment-nav button:disabled{opacity:.4;cursor:default;background:none}
@@ -310,7 +313,13 @@ button:disabled{opacity:.48;cursor:default}
   #segmentTitle{font-size:12px}
   .compare{--gutter:12px}
 }
-@media(max-height:560px){.workspace{min-height:465px}.editor-layout{padding:4px 0}}
+@media(max-height:560px){
+  .workspace{min-height:320px}
+  .editor-layout{padding:4px 0}
+  .pane-api{padding:0}
+  #referenceBody{height:56px}
+  .segment-nav{padding-block:4px}
+}
 
 </style>
 </head>
@@ -414,6 +423,14 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
       <button class="primary" id="beginImport">导入原文</button>
       <button class="ghost" id="beginCloud">从云端取回</button>
     </div>
+    <article class="pane pane-api">
+      <div class="pane-header">
+        <button id="apiToggle" aria-expanded="true" aria-controls="referenceBody"><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>机翻参考</button>
+        <button id="translateCurrentMain"><svg class="icon" aria-hidden="true"><use href="#i-languages"/></svg>机翻当前段</button>
+        <button id="copyApiInline">带入当前稿</button>
+      </div>
+      <div class="text-surface" id="referenceBody"><div class="term-mirror" aria-hidden="true"><div class="term-mirror-content" id="apiMirror"></div></div><textarea id="apiText" aria-label="机翻参考" readonly placeholder="暂无机翻参考"></textarea></div>
+    </article>
     <div class="editor-layout">
       <article class="pane pane-source">
         <div class="pane-header">
@@ -432,14 +449,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
           <div class="text-surface"><div class="term-mirror" aria-hidden="true"><div class="term-mirror-content" id="draftMirror"></div></div><textarea id="draftText" placeholder="在这里写下译文…" aria-label="我的译稿"></textarea></div>
         </article>
     </div>
-    <article class="pane pane-api">
-      <div class="pane-header">
-        <button id="apiToggle" aria-expanded="true" aria-controls="referenceBody"><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>机翻参考</button>
-        <button id="translateCurrentMain"><svg class="icon" aria-hidden="true"><use href="#i-languages"/></svg>机翻当前段</button>
-        <button id="copyApiInline">带入当前稿</button>
-      </div>
-      <div class="text-surface" id="referenceBody"><div class="term-mirror" aria-hidden="true"><div class="term-mirror-content" id="apiMirror"></div></div><textarea id="apiText" aria-label="机翻参考" readonly placeholder="暂无机翻参考"></textarea></div>
-    </article>
+
     <footer class="segment-nav">
       <button id="prevSegment"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg>上一段</button>
       <span id="segmentTitle"></span>
@@ -872,7 +882,7 @@ async function proxyPost(path,payload){
 // ── Scroll sync ───────────────────────────────────────────────
 let scrollLock=false;
 function setupScrollSync(){
-  const panes=[el.sourceText,el.apiText,el.draftText];
+  const panes=[el.sourceText,el.draftText];
   panes.forEach(src=>{
     src.addEventListener('scroll',()=>{
       if(!state.syncScroll||scrollLock)return;
@@ -1062,6 +1072,7 @@ function naturalText(text){
 function renderTextAreas(seg){
   el.sourceText.value=sentenceDisplay(seg.source||'');
   el.apiText.value=sentenceDisplay(seg.apiTranslation||'');
+  el.apiText.scrollTop=0;
   el.draftText.value=sentenceDisplay(seg.draft||'');
   state.displayedDraft=el.draftText.value;
   renderTermMirrors();
@@ -1314,21 +1325,26 @@ async function doTranslate(count,scope='next'){
         if(seg.stage==='pending')seg.stage='machine';
       }
       if(project!==state.project)return;
+      if(seg.id===state.currentId){
+        if(document.body.classList.contains('focus'))toggleFocus(false);
+        setReference(true);
+        el.apiText.value=sentenceDisplay(seg.apiTranslation||'');
+        el.apiText.scrollTop=0;
+        $('copyApiInline').disabled=!el.apiText.value;
+        renderTermMirror(el.apiText,$('apiMirror'));
+      }
       done++;
     }catch(e){toast('翻译出错：'+e.message);break;}
   }
   if(project!==state.project)return;
   if(done){
     saveCurrentSeg(true,true);
-    el.apiText.value=sentenceDisplay(currentSeg().apiTranslation||'');
-    $('copyApiInline').disabled=!el.apiText.value;
-    setReference(true);
-    renderTermMirror(el.apiText,$('apiMirror'));renderSegments();renderProgress();renderStatusStrip();
+    renderSegments();renderProgress();renderStatusStrip();
   }
   toast(done?'已填入 '+done+' 段机翻 ✓':'这次没有填入译文');
   if(el.translationStatus){
     el.translationStatus.textContent=done
-      ?'本轮已填入 '+done+' 段机翻。当前段的参考译文已经直接显示在中间。'
+      ?'本轮已填入 '+done+' 段机翻。'
       :'这次没有成功填入译文，请看上方提示。';
   }
   if(done)cheerMuse(done);
@@ -1702,7 +1718,10 @@ document.querySelectorAll('#splitModeBar button').forEach(btn=>{
   btn.onclick=()=>{document.querySelectorAll('#splitModeBar button').forEach(b=>b.classList.toggle('active',b===btn));el.splitMode.value=btn.dataset.mode;};
 });
 const doTranslateCurrent=()=>doTranslate(1).catch(e=>toast(e.message));
-$('translateCurrent').onclick=doTranslateCurrent;
+$('translateCurrent').onclick=()=>{
+  if(matchMedia('(max-width:1100px)').matches)showPanel(null);
+  doTranslateCurrent();
+};
 $('translateCurrentMain').onclick=doTranslateCurrent;
 $('translateNextFive').onclick=()=>doTranslate(5).catch(e=>toast(e.message));
 $('translateNextTwenty').onclick=()=>doTranslate(20).catch(e=>toast(e.message));
