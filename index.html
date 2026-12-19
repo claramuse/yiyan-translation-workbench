@@ -350,11 +350,20 @@ button:disabled{opacity:.48;cursor:default}
 #annotationList{max-height:34vh;overflow:auto;overflow-wrap:anywhere;color:var(--muted);font-size:13px;margin:8px 0}
 #annotationList button{display:block;width:100%;text-align:left;white-space:normal;padding:8px 4px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;font-size:13px;line-height:1.6}
 #annotationList button:is(:hover,.selected){color:var(--green);background:var(--green-soft)}
-.user-mark{background:rgba(255,208,30,.57);box-shadow:inset 0 -2px #dba81b}
-.dark .user-mark{background:rgba(225,175,20,.4)}
+.ink-yellow{--ink-rgb:255,208,30}
+.ink-pink{--ink-rgb:255,137,178}
+.ink-green{--ink-rgb:98,213,151}
+.ink-blue{--ink-rgb:105,184,255}
+.ink-purple{--ink-rgb:186,148,255}
+.user-mark{background:rgba(var(--ink-rgb),.5);box-shadow:inset 0 -2px rgba(var(--ink-rgb),.95)}
+.dark .user-mark{background:rgba(var(--ink-rgb),.32)}
+#annotationList .colored::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:rgb(var(--ink-rgb));margin-right:6px}
 .selection-tools{right:4px;max-width:calc(100% - 8px);flex-wrap:wrap;justify-content:center}
 .selection-tools button{padding-inline:5px}
-.selection-tools [data-selection-action=mark]{color:#ffe183}
+.mark-palette{display:flex;align-items:center}
+.mark-palette button{display:grid;place-items:center;width:26px;padding:0}
+.mark-palette [data-color]::before{content:"";width:15px;height:15px;border-radius:50%;background:rgb(var(--ink-rgb))}
+.mark-palette [aria-pressed=true]::before{outline:1px solid white;outline-offset:2px}
 #draftCount{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .segment-nav{flex-wrap:wrap;row-gap:2px}
 .pane-header{flex-wrap:wrap;row-gap:0}
@@ -589,7 +598,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
     <details class="inspector-block" id="annotations">
       <summary>全文注释</summary>
       <textarea id="projectNote" class="note-box" aria-label="全文总注" placeholder="全文总注，如统一译法、人物关系……"></textarea>
-      <input type="search" id="findNote" aria-label="查找备注或标黄" placeholder="查找段落备注或标黄"/>
+      <input type="search" id="findNote" aria-label="查找备注、标记或颜色" placeholder="查找备注、标记或颜色"/>
       <div id="annotationList"></div>
     </details>
     <details class="inspector-block" open>
@@ -632,7 +641,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
   </aside>
 </main>
 <div id="selectionTools" class="selection-tools" hidden aria-label="Muse 选区工具">
-  <button type="button" data-selection-action="mark">标黄</button>
+  <div class="mark-palette" role="group" aria-label="荧光笔">
+    <button type="button" data-selection-action="clear" title="取消标记" aria-label="取消标记" hidden><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
   <button type="button" data-selection-action="ask">问 Muse</button>
   <button type="button" data-selection-action="explain">解释</button>
   <button type="button" data-selection-action="polish">润色</button>
@@ -1103,12 +1114,30 @@ function selectionRange(selection){
   return {field:selection.field,start,end:start+compact(selection.text).length};
 }
 const overlaps=(a,b)=>a.field===b.field&&a.start<b.end&&a.end>b.start;
-function markSelection(selection){
+const inks=new Map([['yellow','黄色'],['pink','粉色'],['green','绿色'],['blue','蓝色'],['purple','紫色']]);
+const markInk=m=>inks.has(m.color)?m.color:'yellow';
+const clearInk=el.selectionTools.querySelector('[data-selection-action="clear"]');
+for(const [color,label] of inks){
+  const button=document.createElement('button');
+  button.type='button';button.className='ink-'+color;
+  button.dataset.selectionAction='mark';button.dataset.color=color;
+  button.title=label+'荧光笔';
+  button.setAttribute('aria-label',button.title);
+  clearInk.before(button);
+}
+function markSelection(selection,color){
   const seg=currentSeg();
   if(!seg||seg.id!==selection.paragraphId)return;
   const range=selectionRange(selection);
-  if(seg.marks.some(m=>overlaps(m,range)))seg.marks=seg.marks.filter(m=>!overlaps(m,range));
-  else seg.marks.push(range);
+  // Keep both ends when recoloring only part of an existing highlight.
+  seg.marks=seg.marks.flatMap(m=>{
+    if(!overlaps(m,range))return [m];
+    const rest=[];
+    if(m.start<range.start)rest.push({...m,end:range.start});
+    if(m.end>range.end)rest.push({...m,start:range.end});
+    return rest;
+  });
+  if(inks.has(color))seg.marks.push({...range,color});
   areaFor(range.field).setSelectionRange(selection.end,selection.end);
   renderTermMirrors();saveCurrentSeg(true,true);
 }
@@ -1139,7 +1168,7 @@ function trackDraft(){
 function renderTermMirror(area,mirror){
   const fragment=document.createDocumentFragment(),value=area.value;
   const marks=(currentSeg()?.marks||[]).filter(m=>areaFor(m.field)===area)
-    .map(m=>visibleRange(value,m.start,m.end)).sort((a,b)=>a[0]-b[0]);
+    .map(m=>[...visibleRange(value,m.start,m.end),markInk(m)]).sort((a,b)=>a[0]-b[0]);
   let cursor=0;
   function append(end,cls){
     if(end<=cursor)return;
@@ -1150,7 +1179,7 @@ function renderTermMirror(area,mirror){
     }else fragment.append(text);
     cursor=end;
   }
-  for(const [start,end] of [...marks,[value.length,value.length]]){
+  for(const [start,end,color] of [...marks,[value.length,value.length]]){
     if(termMatcher){
       const offset=cursor;
       for(const m of value.slice(offset,start).matchAll(termMatcher.re)){
@@ -1159,7 +1188,7 @@ function renderTermMirror(area,mirror){
       }
     }
     if(marks.length||cursor)append(start);
-    if(end>start)append(end,'term-mark user-mark');
+    if(end>start)append(end,'term-mark user-mark ink-'+color);
   }
   mirror.replaceChildren(fragment);
   if(mirror.firstChild)mirror.parentElement.scrollTop=area.scrollTop;
@@ -1307,8 +1336,9 @@ function renderAnnotations(){
   const list=document.createDocumentFragment();
   const current=currentSeg();
   function entry(seg,label,text,mark){
-    if(!text.trim()||!(seg.index+' '+text).toLowerCase().includes(query))return;
+    if(!text.trim()||!(seg.index+' '+label+' '+text).toLowerCase().includes(query))return;
     const btn=document.createElement('button');
+    if(mark)btn.classList.add('colored','ink-'+markInk(mark));
     btn.classList.toggle('selected',seg===current);
     btn.textContent='第 '+seg.index+' 段 · '+label+'　'+text.trim().slice(0,80);
     btn.onclick=()=>{
@@ -1341,10 +1371,10 @@ function renderAnnotations(){
     for(const m of seg.marks){
       const text=seg===current?areaFor(m.field).value:m.field==='api'?seg.apiTranslation:seg[m.field];
       const label={source:'原文',api:'机翻',draft:'译稿'}[m.field];
-      entry(seg,label+'标黄',text.slice(...visibleRange(text,m.start,m.end)),m);
+      entry(seg,label+' · '+inks.get(markInk(m)),text.slice(...visibleRange(text,m.start,m.end)),m);
     }
   }
-  $('annotationList').replaceChildren(list.childNodes.length?list:document.createTextNode(query?'没有匹配的注释':'暂无段落备注或标黄'));
+  $('annotationList').replaceChildren(list.childNodes.length?list:document.createTextNode(query?'没有匹配的注释':'暂无段落备注或标记'));
 }
 $('annotations').ontoggle=renderAnnotations;
 $('findNote').oninput=renderAnnotations;
@@ -1840,7 +1870,13 @@ function captureSelection(field,textarea){
   if(text.length>1800){hideSelectionTools();toast('选区有点长，缩短一点再问 Muse');return;}
   state.activeSelection={field,paragraphId:seg.id,start,end,text,before:textarea.value.slice(Math.max(0,start-400),start),after:textarea.value.slice(end,end+400)};
   const range=selectionRange(state.activeSelection);
-  el.selectionTools.querySelector('[data-selection-action="mark"]').textContent=seg.marks.some(m=>overlaps(m,range))?'取消标黄':'标黄';
+  const covered=seg.marks.find(m=>m.field===field&&m.start<=range.start&&m.end>=range.end);
+  clearInk.hidden=!seg.marks.some(m=>overlaps(m,range));
+  for(const button of el.selectionTools.querySelectorAll('[data-color]')){
+    const active=!!covered&&button.dataset.color===markInk(covered);
+    button.setAttribute('aria-pressed',String(active));
+    button.title=active?'取消标记':inks.get(button.dataset.color)+'荧光笔';
+  }
   textarea.closest('.pane')?.append(el.selectionTools);
   el.selectionTools.hidden=false;
 }
@@ -2091,7 +2127,10 @@ $('selectionTools').addEventListener('click',e=>{
   const btn=e.target.closest('button[data-selection-action]');if(!btn||!state.activeSelection)return;
   const selection={...state.activeSelection,action:btn.dataset.selectionAction};
   hideSelectionTools();
-  if(selection.action==='mark'){markSelection(selection);return;}
+  if(selection.action==='mark'||selection.action==='clear'){
+    markSelection(selection,btn.getAttribute('aria-pressed')==='true'?null:btn.dataset.color);
+    return;
+  }
   if(selection.action==='ask'){
     showPanel('museTab');
     setQuestionSelection(selection);
